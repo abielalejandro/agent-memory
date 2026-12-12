@@ -64,12 +64,17 @@ function chunkByMemberRegex(filePath, content, { memberRegex, namespace, namespa
   while (i < lines.length && !memberRegex.test(lines[i])) {
     i++;
   }
-  const headerEnd = i;
+  // Las anotaciones y el Javadoc de la clase (@RequestMapping, @Service, [Route], ...) van con la
+  // clase y no en la cabecera, que la busqueda excluye: sin ellos no se encuentra la ruta base.
+  const headerEnd = preludeStart(lines, i, 0);
   const header = lines.slice(0, headerEnd).join("\n");
+  let prevEnd = headerEnd;
 
   while (i < lines.length) {
     if (memberRegex.test(lines[i])) {
-      const start = i;
+      const signature = lines[i].trim();
+      const start = preludeStart(lines, i, prevEnd);
+      // las llaves se cuentan desde la firma: @SuppressWarnings({"x"}) cerraria el bloque antes de tiempo
       let depth = 0;
       let started = false;
       while (i < lines.length) {
@@ -90,9 +95,10 @@ function chunkByMemberRegex(filePath, content, { memberRegex, namespace, namespa
           lines.slice(start, i),
           start,
           { file: filePath, package: namespace, type: memberType },
-          true
+          signature
         )
       );
+      prevEnd = i;
     } else {
       i++;
     }
@@ -109,12 +115,29 @@ function chunkByMemberRegex(filePath, content, { memberRegex, namespace, namespa
         lines.slice(0, headerEnd),
         0,
         { file: filePath, package: namespace, type: headerType },
-        false
+        null
       )
     );
   }
 
   return chunks;
+}
+
+/**
+ * Primera linea del bloque de anotaciones/comentarios pegado arriba de lines[idx], sin pasar de `floor`.
+ * Corta en lineas en blanco, en sentencias (`;`: imports, package, namespace con alcance de archivo) y en
+ * llaves sueltas (namespace con bloque de C#).
+ * ponytail: heuristico por linea; un Javadoc con una linea en blanco adentro queda partido (la mitad de
+ * arriba en la cabecera). Si molesta, reconocer el bloque /** ... *\/ entero.
+ */
+function preludeStart(lines, idx, floor) {
+  let s = idx;
+  while (s > floor) {
+    const t = lines[s - 1].trim();
+    if (!t || t === "{" || t === "}" || t.endsWith(";") || /^(import|package|using|namespace)\b/.test(t)) break;
+    s--;
+  }
+  return s;
 }
 
 function chunkGeneric(filePath, content, chunkLines, overlapLines) {
@@ -125,7 +148,7 @@ function chunkGeneric(filePath, content, chunkLines, overlapLines) {
     const end = Math.min(start + chunkLines, lines.length);
     const window = lines.slice(start, end);
     if (window.join("\n").trim().length > 0) {
-      chunks.push(...pieces(`// archivo: ${filePath}\n`, window, start, { file: filePath, type: "generic" }, false));
+      chunks.push(...pieces(`// archivo: ${filePath}\n`, window, start, { file: filePath, type: "generic" }, null));
     }
     if (end === lines.length) break;
     start = end - overlapLines;
@@ -141,12 +164,12 @@ export const MAX_CHARS = 4000;
  * Parte un bloque de lineas en chunks de hasta MAX_CHARS, cortando de
  * preferencia en una linea en blanco (tipicamente entre metodos).
  * `start` es el indice 0-based de lines[0] dentro del archivo.
- * Si `continuation`, las partes 2..n llevan la firma original (ej. la clase)
- * para que la busqueda sepa de donde vienen.
+ * Si `signature` (ej. la firma de la clase), las partes 2..n la llevan para que
+ * la busqueda sepa de donde vienen.
  * ponytail: una sola linea > MAX_CHARS (JSON minificado) queda como chunk propio
  * y Ollama la trunca; si molesta, partirla por caracteres.
  */
-function pieces(prefix, lines, start, metadata, continuation) {
+function pieces(prefix, lines, start, metadata, signature) {
   const out = [];
   let i = 0;
   while (i < lines.length) {
@@ -159,7 +182,7 @@ function pieces(prefix, lines, start, metadata, continuation) {
       j++;
     }
     if (j < lines.length && lastBlank > i + (j - i) / 2) j = lastBlank + 1;
-    const cont = continuation && i > 0 ? `// (continuacion de: ${lines[0].trim()})\n` : "";
+    const cont = signature && i > 0 ? `// (continuacion de: ${signature})\n` : "";
     out.push({
       text: prefix + cont + lines.slice(i, j).join("\n"),
       metadata: { ...metadata, startLine: start + i + 1, endLine: start + j },

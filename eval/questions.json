@@ -44,5 +44,6 @@
   {"q": "referencias de subsidiaria y departamento para una transferencia de inventario", "project": "hspsc-netsuite-integration", "file": "InventoryTransferSupport.java"},
   {"q": "reintentar agregar lineas al journal entry por SOAP cuando hay error de limite", "project": "hspsc-netsuite-integration", "file": "JournalEntrySoapService.java"},
   {"q": "loguear los detalles de error de una respuesta SOAP de NetSuite", "project": "hspsc-netsuite-integration", "file": "NsSoapLogUtil.java"},
-  {"q": "transferencia de inventario usando inventory adjustment", "project": "hspsc-netsuite-integration", "file": "InventoryAdjustmentHandler.java"}
+  {"q": "transferencia de inventario usando inventory adjustment", "project": "hspsc-netsuite-integration", "file": "InventoryAdjustmentHandler.java"},
+  {"q": "punto de entrada del flujo de optimizacion de devoluciones de piezas", "project": "hspsc-vendor-returns", "file": "OptimizedReturnsController.java"}
 ]
