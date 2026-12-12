@@ -14,7 +14,7 @@ server.tool(
   {
     query: z.string().describe("Pregunta o descripcion de lo que se busca, en lenguaje natural"),
     project: z.string().optional().describe("Nombre del proyecto para filtrar (carpeta dentro de PROJECTS_ROOT)"),
-    limit: z.number().optional().describe("Cantidad maxima de resultados (default 8)"),
+    limit: z.number().optional().describe("Cantidad maxima de fragmentos de codigo (default 8); al final se agregan hasta 2 ADRs relevantes (type: decision)"),
     contains: z
       .string()
       .optional()

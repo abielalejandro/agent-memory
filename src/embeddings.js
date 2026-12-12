@@ -25,13 +25,14 @@ const PROVIDERS = {
  * coleccion existente, lanzamos un error explicito en vez de corromper el
  * indice.
  */
-export async function embed(texts) {
+export async function embed(texts, kind = "document") {
+  if (kind !== "document" && kind !== "query") throw new Error(`kind invalido: ${kind}`);
   if (!PROVIDERS[PRIMARY]) {
     throw new Error(`Proveedor de embeddings desconocido: ${PRIMARY}`);
   }
 
   try {
-    return await PROVIDERS[PRIMARY](texts);
+    return await PROVIDERS[PRIMARY](texts, kind);
   } catch (err) {
     if (!FALLBACK) {
       throw new Error(`Fallo el proveedor principal "${PRIMARY}" y no hay fallback configurado: ${err.message}`);
@@ -40,20 +41,22 @@ export async function embed(texts) {
       throw new Error(`Proveedor de fallback desconocido: ${FALLBACK}`);
     }
     console.warn(`[embeddings] Proveedor principal "${PRIMARY}" fallo (${err.message}). Usando fallback "${FALLBACK}"...`);
-    return await PROVIDERS[FALLBACK](texts);
+    return await PROVIDERS[FALLBACK](texts, kind);
   }
 }
 
 /**
  * Ollama local: gratis, sin API key, corre en tu maquina.
- * Requiere tener Ollama instalado y el modelo descargado:
- *   ollama pull nomic-embed-text
- * o
- *   ollama pull bge-m3
+ * Requiere el modelo descargado (docker-compose lo baja): ollama pull bge-m3
+ * bge-m3 es multilingue: en el eval (preguntas en español, codigo en ingles) dio
+ * top1 59% vs 7% de nomic-embed-text. nomic sigue soportado (con sus prefijos).
  */
-async function embedOllama(texts) {
+async function embedOllama(texts, kind) {
   const baseUrl = process.env.OLLAMA_URL || "http://localhost:11434";
-  const model = process.env.OLLAMA_EMBEDDING_MODEL || "nomic-embed-text";
+  const model = process.env.OLLAMA_EMBEDDING_MODEL || "bge-m3";
+  // nomic-embed-text se entreno con prefijos de tarea: sin ellos rinde peor en busqueda.
+  // Otros modelos (bge-m3, etc) no los usan. Cambiar esto obliga a reindexar todo.
+  if (model.startsWith("nomic-embed-text")) texts = texts.map((t) => `search_${kind}: ${t}`);
 
   // /api/embed acepta el batch completo y trunca al context length del modelo
   // (el viejo /api/embeddings devolvia error con chunks > 2048 tokens en nomic,
@@ -71,7 +74,7 @@ async function embedOllama(texts) {
   return (await res.json()).embeddings;
 }
 
-async function embedVoyage(texts) {
+async function embedVoyage(texts, kind) {
   const res = await fetch("https://api.voyageai.com/v1/embeddings", {
     method: "POST",
     headers: {
@@ -81,7 +84,7 @@ async function embedVoyage(texts) {
     body: JSON.stringify({
       input: texts,
       model: process.env.VOYAGE_MODEL || "voyage-code-3",
-      input_type: "document",
+      input_type: kind,
     }),
   });
   if (!res.ok) {

@@ -21,7 +21,7 @@ const INCLUDE_PATTERNS = [
   "**/*.yaml",
   "**/*.properties",
   "**/*.json",
-  "**/adr/**/*.md",
+  "**/*.{js,jsx,mjs,cjs,ts,tsx}",
 ];
 
 const EXCLUDE_PATTERNS = [
@@ -30,6 +30,19 @@ const EXCLUDE_PATTERNS = [
   "**/application*.{yml,yaml,properties}",
   "**/bootstrap*.{yml,yaml,properties}",
   "**/secrets*.json",
+  // tests: repiten los nombres del codigo de produccion y le sacan lugares en el top
+  "**/src/test/**",
+  "**/*.Tests/**",
+  "**/*.{test,spec}.{js,jsx,mjs,cjs,ts,tsx}",
+  "**/__tests__/**",
+  // JS/TS: build, bundles, tipos generados y config de herramientas
+  // ponytail: JS/TS usa el chunker generico (ventanas de 120 lineas); si aparecen
+  // archivos grandes con muchas funciones, sumar un regex en chunker.js como Java/C#.
+  "**/dist/**",
+  "**/coverage/**",
+  "**/*.min.js",
+  "**/*.d.ts",
+  "**/{jest,vite,vitest,webpack,rollup,eslint,prettier}.config.*",
   "**/target/**",
   "**/build/**",
   "**/bin/**",
@@ -37,6 +50,7 @@ const EXCLUDE_PATTERNS = [
   "**/node_modules/**",
   "**/.git/**",
   "**/package-lock.json",
+  "**/pnpm-lock.yaml",
 ];
 
 async function ensureCollection(vectorSize) {
@@ -143,19 +157,11 @@ async function indexProject(projectName, projectPath) {
   console.log(`\nProyecto "${projectName}" indexado OK.`);
 }
 
-function isIndexableFile(relFile) {
+// Mismos patrones que el indexado completo (fast-glob), para que el hook incremental no se desincronice.
+export function isIndexableFile(relFile) {
   const normalized = relFile.replace(/\\/g, "/").replace(/^\.\//, "");
-  const base = path.posix.basename(normalized);
-  const parts = normalized.split("/");
-
-  const excludedDirs = new Set(["target", "build", "bin", "obj", "node_modules", ".git"]);
-  if (parts.some((p) => excludedDirs.has(p))) return false;
-  if (base === "package-lock.json") return false;
-  if (/^appsettings.*\.json$/i.test(base)) return false;
-  if (/^secrets.*\.json$/i.test(base)) return false;
-  if (/^(application|bootstrap).*\.(yml|yaml|properties)$/i.test(base)) return false;
-
-  return /\.(java|cs|md|yml|yaml|properties|json)$/i.test(base);
+  const matches = (g) => path.posix.matchesGlob(normalized, g);
+  return INCLUDE_PATTERNS.some(matches) && !EXCLUDE_PATTERNS.some(matches);
 }
 
 async function indexProjectFiles(projectName, projectPath, rawFiles) {
@@ -267,7 +273,8 @@ async function main() {
   }
 
   const entries = await fs.readdir(PROJECTS_ROOT, { withFileTypes: true });
-  const projectDirs = entries.filter((e) => e.isDirectory());
+  // Carpetas ocultas (.idea, .vscode, .git) no son proyectos.
+  const projectDirs = entries.filter((e) => e.isDirectory() && !e.name.startsWith("."));
 
   for (const dir of projectDirs) {
     if (targetProject && dir.name !== targetProject) continue;
@@ -277,7 +284,9 @@ async function main() {
   console.log("\nIndexado completo.");
 }
 
-main().catch((err) => {
-  console.error("Error en indexado:", err);
-  process.exit(1);
-});
+if (import.meta.main) {
+  main().catch((err) => {
+    console.error("Error en indexado:", err);
+    process.exit(1);
+  });
+}

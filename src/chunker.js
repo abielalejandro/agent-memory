@@ -133,7 +133,8 @@ function chunkGeneric(filePath, content, chunkLines, overlapLines) {
   return chunks;
 }
 
-// nomic-embed-text acepta 2048 tokens; ~4000 chars de codigo entra con margen.
+// ~4000 chars de codigo entra con margen en 2048 tokens (limite de nomic-embed-text).
+// bge-m3 acepta 8192, pero chunks mas grandes dan busquedas menos precisas.
 export const MAX_CHARS = 4000;
 
 /**

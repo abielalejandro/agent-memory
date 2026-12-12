@@ -1,14 +1,15 @@
 {
   "name": "agent-memory",
   "version": "0.1.0",
-  "description": "Sistema de memoria de conocimiento para agentes de codigo (Claude Code, Codex, etc) sobre multiples proyectos Java/Spring Boot",
+  "description": "Sistema de memoria de conocimiento para agentes de codigo (Claude Code, Codex, etc) sobre multiples proyectos Java/Spring Boot, .NET y Node",
   "type": "module",
   "main": "src/api.js",
   "scripts": {
     "index": "node src/indexer.js",
     "api": "node src/api.js",
     "mcp": "node src/mcpServer.js",
-    "test": "node --test src/chunker.test.js"
+    "test": "node --test src/chunker.test.js src/indexer.test.js",
+    "eval": "node eval/run.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.4",

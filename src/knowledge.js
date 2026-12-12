@@ -4,6 +4,7 @@ import { embed } from "./embeddings.js";
 
 const COLLECTION = process.env.QDRANT_COLLECTION || "code_knowledge";
 const qdrant = new QdrantClient({ url: process.env.QDRANT_URL || "http://localhost:6333" });
+const DECISIONS_LIMIT = 2; // ADRs que se agregan al final de cada busqueda, aparte de los `limit` de codigo
 
 /**
  * Busca contexto relevante en el codigo indexado.
@@ -15,22 +16,21 @@ const qdrant = new QdrantClient({ url: process.env.QDRANT_URL || "http://localho
  *   por palabra). Util para identificadores/nombres propios que los embeddings no captan.
  */
 export async function searchCodebase(query, { project, limit = 8, contains } = {}) {
-  const [vector] = await embed([query]);
+  const [vector] = await embed([query], "query");
   const must = [];
   if (project) must.push({ key: "project", match: { value: project } });
   if (contains) must.push({ key: "text", match: { text: contains } });
-  // Las cabeceras (package/imports) son casi vacias y se cuelan en cualquier
-  // busqueda; solo sirven para getProjectContext.
-  const filter = { must, must_not: [{ key: "type", match: { any: ["java-header", "csharp-header"] } }] };
+  // Codigo y ADRs van en consultas separadas, cada una con su cupo: los ADRs estan
+  // en español y, con preguntas en español, el embedding los prefiere por idioma y
+  // ocupaban ~75% del top (ver npm run eval). Las cabeceras (package/imports) son
+  // casi vacias y se cuelan en cualquier busqueda; solo sirven para getProjectContext.
+  const search = (filter, n) => qdrant.query(COLLECTION, { query: vector, limit: n, filter, with_payload: true });
+  const [code, decisions] = await Promise.all([
+    search({ must, must_not: [{ key: "type", match: { any: ["java-header", "csharp-header", "decision"] } }] }, limit),
+    search({ must: [...must, { key: "type", match: { value: "decision" } }] }, DECISIONS_LIMIT),
+  ]);
 
-  const { points } = await qdrant.query(COLLECTION, {
-    query: vector,
-    limit,
-    filter,
-    with_payload: true,
-  });
-
-  return points.map((r) => ({
+  return [...code.points, ...decisions.points].map((r) => ({
     score: r.score,
     project: r.payload.project,
     file: r.payload.file,

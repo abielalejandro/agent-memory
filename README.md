@@ -29,7 +29,7 @@ Un solo indice, dos formas de acceder a el.
 ### 1. Levantar Qdrant + Ollama
 
 ```bash
-docker compose up -d     # la primera vez descarga nomic-embed-text (~275 MB)
+docker compose up -d     # la primera vez descarga bge-m3 (~1.2 GB)
 docker compose stop      # cuando no lo uses: apaga Qdrant y Ollama
 ```
 
@@ -53,7 +53,9 @@ cp .env.example .env
 Editar `.env`:
 - `PROJECTS_ROOT`: carpeta que contiene tus 12 proyectos (una subcarpeta por proyecto)
 - `EMBEDDINGS_PROVIDER`: proveedor principal. Default `ollama` (local, gratis, sin API key)
-- `EMBEDDINGS_FALLBACK_PROVIDER`: proveedor de respaldo si el principal falla (opcional)
+- `EMBEDDINGS_FALLBACK_PROVIDER`: proveedor de respaldo si el principal falla (opcional).
+  Si no la definis (o queda vacia), no hay fallback: si Ollama falla se tira error y
+  nunca se llama a ningun servicio externo.
 
 #### Proveedor de respaldo (ollama + voyage/openai)
 
@@ -63,7 +65,7 @@ la nube por si Ollama no esta corriendo o falla, configura `VOYAGE_API_KEY` y
 `EMBEDDINGS_FALLBACK_PROVIDER=voyage` — Voyage tiene tier gratuito.
 
 **Ojo con las dimensiones:** cada proveedor genera vectores de un tamaño
-distinto (`nomic-embed-text` = 768, `voyage-code-3` = 1024). Qdrant fija la
+distinto (`nomic-embed-text` = 768, `bge-m3` = 1024, `voyage-code-3` = 1024). Qdrant fija la
 dimension de una coleccion al crearla, asi que si el principal y el fallback
 tienen dimensiones distintas, el sistema va a **fallar explicitamente** en
 vez de corromper el indice (ver validaciones en `indexer.js`). Dos formas
@@ -77,6 +79,12 @@ practicas de manejarlo:
    estable, usa `QDRANT_COLLECTION` distinto para cada uno (ej.
    `code_knowledge_ollama` y `code_knowledge_voyage`) y que la API/MCP
    consulten la que corresponda.
+
+**Cuidado con bge-m3 + Voyage:** los dos generan 1024 dimensiones, asi que la
+validacion de dimension **no** los distingue. Si el fallback se activara, Qdrant
+aceptaria vectores de Voyage mezclados con los de bge-m3 sin error y la busqueda
+se degradaria en silencio (son espacios distintos). Si vas a activar el fallback,
+usa una coleccion separada para Voyage (opcion 2).
 
 ### 4. Indexar
 
@@ -108,6 +116,35 @@ claude mcp add agent-memory --scope user -- \
 Esto expone 3 tools: `search_codebase` (con filtro opcional `contains` para
 palabras exactas como nombres de clientes o constantes), `get_project_context`,
 `log_decision`.
+
+`search_codebase` (y `GET /search`) devuelve hasta `limit` fragmentos de codigo y,
+al final, hasta 2 ADRs relevantes (`type: "decision"`). Van en consultas separadas
+porque los ADRs en español le ganaban por idioma al codigo en ingles.
+
+Para medir la calidad de busqueda: `npm run eval` (preguntas en `eval/questions.json`).
+
+**Modelo de embeddings:** `bge-m3` (multilingue). En el eval sobre 3 proyectos
+(29 preguntas en español sobre codigo en ingles) dio top1 59% / top8 93%, contra
+7% / 45% de `nomic-embed-text`. Cuesta el doble de tiempo al indexar (~38 chunks/min).
+`nomic-embed-text` sigue soportado: con el, el codigo y los ADRs se embeben con
+`search_document: ` y las preguntas con `search_query: ` (`src/embeddings.js`).
+
+**Cambiar de modelo:** usar una coleccion nueva (`QDRANT_COLLECTION`), reindexar
+todo y **migrar los ADRs**: viven solo en Qdrant y el indexer no los recrea. Para
+comparar antes de cambiar, indexar y medir sin tocar el `.env`:
+
+```bash
+OLLAMA_EMBEDDING_MODEL=bge-m3 QDRANT_COLLECTION=code_knowledge_bgem3 node src/indexer.js <proyecto>
+OLLAMA_EMBEDDING_MODEL=bge-m3 QDRANT_COLLECTION=code_knowledge_bgem3 EVAL_PROJECTS=<proyecto> npm run eval
+```
+
+**Que se indexa:** Java, C#, JS/TS (`.js .jsx .mjs .cjs .ts .tsx`), `.md`, `.yml`,
+`.yaml`, `.properties` y `.json`. No se indexan tests (`src/test/`, `*.Tests/`,
+`*.test.*`, `*.spec.*`, `__tests__/`), build (`target/`, `dist/`, `bin/`, `obj/`),
+`*.d.ts`, `*.min.js`, config de herramientas JS ni config con secretos. Los patrones
+estan en `INCLUDE_PATTERNS`/`EXCLUDE_PATTERNS` de `src/indexer.js` y los usan tanto
+el indexado completo como el incremental del hook. JS/TS usa el chunker generico
+(ventanas de 120 lineas), sin partir por funcion.
 
 **Codex / agy / cualquier agente con acceso a `curl` o HTTP:**
 
