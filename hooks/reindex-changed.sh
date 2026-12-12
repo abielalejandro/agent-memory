@@ -19,7 +19,13 @@ esac
 
 PROJECT_NAME="$(basename "$REPO_ROOT")"
 
-if [[ "$HOOK_TYPE" == "post-merge" ]]; then
+# post-rewrite recibe "amend" o "rebase". El amend ya dispara post-commit: solo interesa el rebase.
+if [[ "$HOOK_TYPE" == "post-rewrite" && "${2:-}" != "rebase" ]]; then
+  exit 0
+fi
+
+# merge y rebase: todo lo que cambio respecto de la punta anterior (ORIG_HEAD), incluida la base nueva
+if [[ "$HOOK_TYPE" == "post-merge" || "$HOOK_TYPE" == "post-rewrite" ]]; then
   if ! git rev-parse --verify ORIG_HEAD >/dev/null 2>&1; then
     exit 0
   fi

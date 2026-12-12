@@ -183,18 +183,31 @@ Despues de resolver algo no trivial, registra un ADR con `POST /decisions`."*
 
 ## Mantenimiento (que no se desactualice)
 
-Agregar un git hook `post-commit` en cada proyecto que reindexe solo lo que
-cambio:
+`hooks/reindex-changed.sh` reindexa solo los archivos que cambiaron, en segundo
+plano. Se instala una vez para todos los repos con `core.hooksPath` global,
+con un wrapper por hook:
 
 ```bash
-#!/bin/sh
-# .git/hooks/post-commit en cada uno de los 12 proyectos
-cd /ruta/a/agent-memory && node src/indexer.js $(basename $(git rev-parse --show-toplevel))
+git config --global core.hooksPath ~/.git-templates/hooks
+for h in post-commit post-merge post-rewrite; do
+  printf '#!/usr/bin/env bash\nexec <PATH>/agent-memory/hooks/reindex-changed.sh %s "$@"\n' "$h" \
+    > ~/.git-templates/hooks/$h
+done
+chmod +x ~/.git-templates/hooks/post-*
 ```
 
-Esto reindexa el proyecto completo (rapido, porque `upsert` sobreescribe por
-id estable). Si el volumen crece mucho, se puede optimizar para indexar solo
-`git diff --name-only HEAD~1`.
+| Hook | Cuando | Que reindexa |
+|---|---|---|
+| `post-commit` | cada commit, incluidos `--amend` y los que reaplica un rebase | los archivos del commit |
+| `post-merge` | `merge` / `pull` | todo lo que cambio respecto de `ORIG_HEAD` |
+| `post-rewrite` | solo `rebase` / `pull --rebase` (el amend lo ignora) | todo lo que cambio respecto de `ORIG_HEAD`, incluida la base nueva |
+
+- Solo actua en repos dentro de `APPS_DIR` (constante al inicio del script).
+- Un `flock` por proyecto evita dos reindexados simultaneos del mismo repo.
+- Los errores van a `/tmp/agent-memory-hook.log`; si Ollama o Qdrant estan
+  apagados, ese cambio no se indexa (revisar el log si falta algo reciente).
+- No cubre `checkout`/`switch`: al cambiar de rama el indice sigue mostrando la
+  anterior hasta el proximo commit o un `node src/indexer.js <proyecto>`.
 
 ## Extender el chunker
 
